@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bilibili Downloader</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Chrome DevTools MCP Reverse Note</p>
+          <h1>Bilibili Downloader</h1>
+          <p class="lede">
+            直接解析视频页里的 <code>__playinfo__</code> 和 <code>__INITIAL_STATE__</code>，
+            优先提供一键导出 mp4，把原始流下载收进次要操作。
+          </p>
+        </div>
+
+        <div class="hero-aside">
+          <div class="tip-card accent-card">
+            <strong>首选流程</strong>
+            <p>解析后直接点视频流右侧的“下载 MP4”，不需要再分别下载音频和视频。</p>
+          </div>
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <span>视频流</span>
+              <strong id="video-count">0</strong>
+            </div>
+            <div class="mini-stat">
+              <span>音频流</span>
+              <strong id="audio-count">0</strong>
+            </div>
+            <div class="mini-stat">
+              <span>最高画质</span>
+              <strong id="best-quality">未解析</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="control-panel">
+        <form id="resolve-form" class="resolver">
+          <label class="field field-source">
+            <span>视频链接 / BV 号 / AV 号</span>
+            <input
+              id="source-input"
+              name="source"
+              type="text"
+              placeholder="https://www.bilibili.com/video/BV1acP5z9EL4/ 或 BV1acP5z9EL4"
+              autocomplete="off"
+            />
+          </label>
+          <div class="action-row">
+            <button id="resolve-button" type="submit">解析视频</button>
+            <button id="sync-cookie-button" class="secondary-button" type="button">从扩展同步 Cookie</button>
+          </div>
+          <label class="field field-cookie">
+            <span>可选 Cookie</span>
+            <textarea
+              id="cookie-input"
+              name="cookie"
+              rows="3"
+              placeholder="需要登录态或更高清晰度时再填。扩展同步成功后会自动写入这里。"
+            ></textarea>
+          </label>
+        </form>
+
+        <div class="tip-grid">
+          <div class="tip-card">
+            <strong>已验证链路</strong>
+            <p>网页播放器直接请求 `.m4s` 视频流和音频流，下载时需要带 `Referer`。</p>
+          </div>
+          <div class="tip-card">
+            <strong>清晰度差异</strong>
+            <p>匿名抓取通常只有基础清晰度。同步登录态后，可按浏览器登录身份解析。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="status-card" class="status-card">
+        <span class="status-dot"></span>
+        <p id="status-text">等待输入</p>
+      </section>
+
+      <section id="result" class="result hidden">
+        <aside class="result-sidebar">
+          <article class="video-card">
+            <div class="poster-wrap">
+              <img id="cover" alt="" />
+            </div>
+            <div class="video-meta">
+              <p id="owner" class="owner"></p>
+              <h2 id="title"></h2>
+              <p id="stats" class="stats"></p>
+              <p id="summary" class="summary"></p>
+              <div id="quality-tags" class="tag-row"></div>
+            </div>
+          </article>
+
+          <section class="stream-section notes-panel">
+            <div class="section-head">
+              <h3>下载说明</h3>
+              <p>默认音轨会自动拼进 mp4。</p>
+            </div>
+            <div class="note-list">
+              <p>优先使用视频流里的“下载 MP4”。</p>
+              <p>“下载原始流”适合你自己做封装或调试。</p>
+              <p id="default-audio-note">默认音轨：等待解析。</p>
+            </div>
+          </section>
+        </aside>
+
+        <div class="result-main">
+          <section class="stream-section">
+            <div class="section-head">
+              <div>
+                <h3>视频流</h3>
+                <p>按清晰度纵向排列，直接扫描并下载。</p>
+              </div>
+            </div>
+            <div id="video-streams" class="stream-list"></div>
+          </section>
+
+          <section class="stream-section">
+            <div class="section-head">
+              <div>
+                <h3>音频流</h3>
+                <p>仅在你需要原始轨道时再下载。</p>
+              </div>
+            </div>
+            <div id="audio-streams" class="stream-list compact-list"></div>
+          </section>
+
+          <section class="stream-section">
+            <div class="section-head">
+              <h3>手动合并</h3>
+              <p>只在你下载原始流时需要。</p>
+            </div>
+            <pre id="merge-command" class="command-box"></pre>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <template id="stream-card-template">
+      <article class="stream-card">
+        <div class="stream-main">
+          <div class="stream-top">
+            <h4 class="stream-name"></h4>
+            <span class="stream-badge"></span>
+          </div>
+          <p class="stream-codec"></p>
+          <p class="stream-meta"></p>
+        </div>
+        <div class="stream-actions">
+          <a class="merge-link" target="_blank" rel="noreferrer">下载 MP4</a>
+          <a class="download-link" target="_blank" rel="noreferrer">下载原始流</a>
+          <button class="copy-link" type="button">复制 URL</button>
+        </div>
+      </article>
+    </template>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+  </html>
