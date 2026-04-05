@@ -16,7 +16,7 @@
 ## 运行
 
 ```bash
-cd /Users/sunhuanyu/code/bilibili-downloader
+cd bilibili-downloader
 node server.js
 ```
 
@@ -29,7 +29,7 @@ node server.js
 1. 打开 `chrome://extensions`
 2. 打开“开发者模式”
 3. 选择“加载已解压的扩展程序”
-4. 选择目录 `/Users/sunhuanyu/code/bilibili-downloader/extension`
+4. 选择项目里的 `extension/` 目录
 5. 保持当前 Chrome 已登录 Bilibili
 6. 回到下载器页面，点击“从扩展同步 Cookie”
 
