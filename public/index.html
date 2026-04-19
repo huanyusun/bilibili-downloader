@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Bilibili Downloader</title>
+    <title>Video Downloader</title>
     <link rel="stylesheet" href="/app.css" />
   </head>
   <body>
@@ -11,17 +11,16 @@
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">Chrome DevTools MCP Reverse Note</p>
-          <h1>Bilibili Downloader</h1>
+          <h1>Video Downloader</h1>
           <p class="lede">
-            直接解析视频页里的 <code>__playinfo__</code> 和 <code>__INITIAL_STATE__</code>，
-            优先提供一键导出 mp4，把原始流下载收进次要操作。
+            现在同时支持 Bilibili 和 YouTube。优先提供可直接下载的 mp4，原始音视频流保留为次要操作。
           </p>
         </div>
 
         <div class="hero-aside">
           <div class="tip-card accent-card">
             <strong>首选流程</strong>
-            <p>解析后直接点视频流右侧的“下载 MP4”，不需要再分别下载音频和视频。</p>
+            <p>解析后先看视频流里的“下载 MP4”。只有需要原始轨道时，再下载单独的视频流和音频流。</p>
           </div>
           <div class="mini-stats">
             <div class="mini-stat">
@@ -43,18 +42,18 @@
       <section class="control-panel">
         <form id="resolve-form" class="resolver">
           <label class="field field-source">
-            <span>视频链接 / BV 号 / AV 号</span>
+            <span>视频链接 / BV 号 / AV 号 / YouTube 视频 ID</span>
             <input
               id="source-input"
               name="source"
               type="text"
-              placeholder="https://www.bilibili.com/video/BV1acP5z9EL4/ 或 BV1acP5z9EL4"
+              placeholder="https://www.bilibili.com/video/... 或 https://www.youtube.com/watch?v=..."
               autocomplete="off"
             />
           </label>
           <div class="action-row">
             <button id="resolve-button" type="submit">解析视频</button>
-            <button id="sync-cookie-button" class="secondary-button" type="button">从扩展同步 Cookie</button>
+            <button id="sync-cookie-button" class="secondary-button" type="button">从 Chrome 扩展读取 Cookie</button>
           </div>
           <label class="field field-cookie">
             <span>可选 Cookie</span>
@@ -62,19 +61,23 @@
               id="cookie-input"
               name="cookie"
               rows="3"
-              placeholder="需要登录态或更高清晰度时再填。扩展同步成功后会自动写入这里。"
+              placeholder="需要登录态或更高清晰度时再填。扩展会按当前输入的站点自动同步对应 Cookie。"
             ></textarea>
           </label>
         </form>
 
         <div class="tip-grid">
           <div class="tip-card">
-            <strong>已验证链路</strong>
-            <p>网页播放器直接请求 `.m4s` 视频流和音频流，下载时需要带 `Referer`。</p>
+            <strong>自动识别站点</strong>
+            <p>输入 Bilibili 链接、BV/AV 号，或 YouTube 链接 / 11 位视频 ID，服务端会自动选择解析器。</p>
           </div>
           <div class="tip-card">
-            <strong>清晰度差异</strong>
-            <p>匿名抓取通常只有基础清晰度。同步登录态后，可按浏览器登录身份解析。</p>
+            <strong>Cookie 作用</strong>
+            <p>当视频需要登录态、年龄验证或更高清晰度时，再同步当前浏览器里对应站点的 Cookie。</p>
+          </div>
+          <div class="tip-card">
+            <strong>桌面端同步方式</strong>
+            <p>保持 Chrome 已加载 `extension/` 扩展。扩展会自动把站点 Cookie 推到本地下载器，也可以手动点一次扩展按钮强制同步。</p>
           </div>
         </div>
       </section>
@@ -102,11 +105,12 @@
           <section class="stream-section notes-panel">
             <div class="section-head">
               <h3>下载说明</h3>
-              <p>默认音轨会自动拼进 mp4。</p>
+              <p>自动按当前站点调整。</p>
+            </div>
+            <div id="notes" class="note-list">
+              <p>等待解析。</p>
             </div>
             <div class="note-list">
-              <p>优先使用视频流里的“下载 MP4”。</p>
-              <p>“下载原始流”适合你自己做封装或调试。</p>
               <p id="default-audio-note">默认音轨：等待解析。</p>
             </div>
           </section>
@@ -117,7 +121,7 @@
             <div class="section-head">
               <div>
                 <h3>视频流</h3>
-                <p>按清晰度纵向排列，直接扫描并下载。</p>
+                <p>按清晰度纵向排列，优先下载可直接使用的 mp4。</p>
               </div>
             </div>
             <div id="video-streams" class="stream-list"></div>
@@ -127,7 +131,7 @@
             <div class="section-head">
               <div>
                 <h3>音频流</h3>
-                <p>仅在你需要原始轨道时再下载。</p>
+                <p>仅在你需要原始轨道或手动合并时再下载。</p>
               </div>
             </div>
             <div id="audio-streams" class="stream-list compact-list"></div>
@@ -136,7 +140,7 @@
           <section class="stream-section">
             <div class="section-head">
               <h3>手动合并</h3>
-              <p>只在你下载原始流时需要。</p>
+              <p>只在你下载独立视频流和音频流时需要。</p>
             </div>
             <pre id="merge-command" class="command-box"></pre>
           </section>

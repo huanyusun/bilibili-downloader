@@ -11,6 +11,7 @@ const title = document.querySelector("#title");
 const stats = document.querySelector("#stats");
 const summary = document.querySelector("#summary");
 const qualityTags = document.querySelector("#quality-tags");
+const notes = document.querySelector("#notes");
 const videoStreams = document.querySelector("#video-streams");
 const audioStreams = document.querySelector("#audio-streams");
 const mergeCommand = document.querySelector("#merge-command");
@@ -22,71 +23,69 @@ const template = document.querySelector("#stream-card-template");
 
 const defaultDemo = "https://www.bilibili.com/video/BV1acP5z9EL4/";
 input.value = defaultDemo;
-cookieInput.value = localStorage.getItem("bilibili-cookie") || "";
-let extensionAvailable = false;
 
-window.addEventListener("message", (event) => {
-  if (event.source !== window || !event.data || event.data.source !== "bilibili-downloader-extension") {
-    return;
-  }
+restoreCookieForCurrentPlatform();
+syncCookieButton.title = "桌面版通过本机 Chrome 扩展推送 Cookie 到本地服务。";
 
-  if (event.data.type === "extension-ready") {
-    extensionAvailable = true;
-    syncCookieButton.textContent = "从扩展同步 Cookie";
-    return;
-  }
-
-  if (event.data.type === "cookie-sync-result") {
-    setSyncLoading(false);
-    if (!event.data.ok) {
-      setStatus(event.data.error || "扩展同步 Cookie 失败。", true);
-      return;
-    }
-
-    cookieInput.value = event.data.cookie || "";
-    localStorage.setItem("bilibili-cookie", cookieInput.value);
-    setStatus("已从扩展同步 Bilibili Cookie。");
-  }
+input.addEventListener("input", () => {
+  restoreCookieForCurrentPlatform();
 });
 
-window.postMessage(
-  {
-    source: "bilibili-downloader-page",
-    type: "ping-extension"
-  },
-  window.location.origin
-);
-
 syncCookieButton.addEventListener("click", async () => {
-  if (!extensionAvailable) {
-    setStatus("还没检测到扩展。先在 Chrome 的扩展管理页加载 `extension/` 目录。", true);
+  const platform = detectPlatform(input.value.trim());
+  if (!platform) {
+    setStatus("先输入 Bilibili 或 YouTube 链接，再读取对应站点 Cookie。", true);
     return;
   }
 
   setSyncLoading(true);
-  setStatus("正在通过扩展读取 Bilibili Cookie…");
-  window.postMessage(
-    {
-      source: "bilibili-downloader-page",
-      type: "sync-cookie"
-    },
-    window.location.origin
-  );
+  setStatus(`正在读取本机 Chrome 扩展同步过来的 ${platformLabel(platform)} Cookie…`);
+
+  try {
+    const response = await fetch(`/api/synced-cookie?platform=${encodeURIComponent(platform)}`, {
+      cache: "no-store"
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload.error || "读取同步 Cookie 失败");
+    }
+    if (!payload.cookie) {
+      throw new Error(
+        `还没有收到 ${platformLabel(
+          platform
+        )} Cookie。请确认 Chrome 已加载 extension/ 目录，然后点一次扩展按钮，或先打开对应站点页面等待扩展自动同步。`
+      );
+    }
+
+    cookieInput.value = payload.cookie;
+    localStorage.setItem(cookieStorageKey(platform), payload.cookie);
+    setStatus(
+      `已读取 ${platformLabel(platform)} Cookie。来源：${payload.browser || "chrome"} 扩展，更新时间 ${
+        payload.updatedAt || "未知"
+      }。`
+    );
+  } catch (error) {
+    setStatus(error.message || "桌面端读取 Cookie 失败。", true);
+  } finally {
+    setSyncLoading(false);
+  }
 });
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const source = input.value.trim();
   const cookie = cookieInput.value.trim();
-  if (!source) {
-    setStatus("请输入视频链接或 BV 号。", true);
+  const platform = detectPlatform(source);
+
+  if (!source || !platform) {
+    setStatus("请输入 Bilibili / YouTube 视频链接，或 BV / AV / YouTube 视频 ID。", true);
     return;
   }
 
-  localStorage.setItem("bilibili-cookie", cookie);
+  localStorage.setItem(cookieStorageKey(platform), cookie);
 
   setLoading(true);
-  setStatus("正在解析页面和 DASH 播放信息…");
+  setStatus(`正在解析 ${platformLabel(platform)} 页面和播放信息…`);
 
   try {
     const response = await fetch("/api/resolve", {
@@ -101,7 +100,7 @@ form.addEventListener("submit", async (event) => {
     }
 
     renderResult(payload);
-    setStatus("解析完成。可以直接下载视频流和音频流。");
+    setStatus(`解析完成。可以直接下载 ${platformLabel(payload.platform)} 音视频流。`);
   } catch (error) {
     result.classList.add("hidden");
     setStatus(error.message || "解析失败", true);
@@ -111,21 +110,28 @@ form.addEventListener("submit", async (event) => {
 });
 
 function renderResult(payload) {
-  const { metadata, qualities, videoStreams: rawVideoList, audioStreams: rawAudioList } = payload;
+  const { platform, metadata, qualities, videoStreams: rawVideoList, audioStreams: rawAudioList } = payload;
   const videoList = [...rawVideoList].sort(sortStreams);
   const audioList = [...rawAudioList].sort(sortStreams);
   cover.src = metadata.cover || "";
   cover.alt = metadata.title || "";
-  owner.textContent = metadata.owner ? `UP 主 · ${metadata.owner}` : "UP 主未知";
+  owner.textContent = metadata.owner ? `${metadata.ownerLabel || "作者"} · ${metadata.owner}` : "作者未知";
   title.textContent = metadata.title || "未命名视频";
   stats.textContent = formatStats(metadata.stats, metadata.duration);
   summary.textContent = metadata.description || "没有拿到简介。";
 
   qualityTags.replaceChildren(
-    ...qualities.accepted.map((item) => {
-      const tag = document.createElement("span");
-      tag.textContent = item.label;
-      return tag;
+    ...[
+      createTag(platformLabel(platform)),
+      ...qualities.accepted.map((item) => createTag(item.label))
+    ]
+  );
+
+  notes.replaceChildren(
+    ...(payload.notes || []).map((line) => {
+      const item = document.createElement("p");
+      item.textContent = line;
+      return item;
     })
   );
 
@@ -138,14 +144,14 @@ function renderResult(payload) {
     ? `默认音轨：${audioList[0].sizeLabel} · ${audioList[0].codec || "unknown"}`
     : "默认音轨：当前视频没有返回独立音频流。";
 
-  const firstVideo = videoList[0];
+  const firstVideo = videoList.find((stream) => !stream.hasAudio);
   const firstAudio = audioList[0];
   mergeCommand.textContent =
     firstVideo && firstAudio
       ? `ffmpeg -i "${firstVideo.filename}" -i "${firstAudio.filename}" -c copy "${safeTitle(
           metadata.title
         )}.mp4"`
-      : "没有足够的流信息来生成 ffmpeg 命令。";
+      : "当前没有需要手动合并的独立视频流。";
 
   result.classList.remove("hidden");
 }
@@ -154,22 +160,21 @@ function renderStreamCard(stream) {
   const node = template.content.firstElementChild.cloneNode(true);
   node.querySelector(".stream-name").textContent =
     stream.kind === "video" ? `${stream.sizeLabel}` : `音频 ${stream.id}`;
-  node.querySelector(".stream-badge").textContent = stream.kind === "video" ? `Q${stream.id}` : "Audio";
+  node.querySelector(".stream-badge").textContent =
+    stream.kind === "video" ? `Q${stream.id}` : "Audio";
   node.querySelector(".stream-codec").textContent = `Codec · ${stream.codec || "unknown"}`;
   node.querySelector(".stream-meta").textContent =
-    stream.kind === "video"
-      ? formatVideoMeta(stream)
-      : formatAudioMeta(stream);
+    stream.kind === "video" ? formatVideoMeta(stream) : formatAudioMeta(stream);
 
   const downloadLink = node.querySelector(".download-link");
   const mergeLink = node.querySelector(".merge-link");
   downloadLink.href = stream.downloadUrl;
   downloadLink.download = stream.filename;
-  downloadLink.textContent = `下载 ${stream.kind === "video" ? "视频" : "音频"}`;
+  downloadLink.textContent = `下载 ${stream.kind === "video" ? (stream.hasAudio ? "MP4" : "视频流") : "音频"}`;
 
-  if (stream.kind === "video" && stream.mergedDownloadUrl) {
+  if (stream.kind === "video" && stream.mergedDownloadUrl && !stream.hasAudio) {
     mergeLink.href = stream.mergedDownloadUrl;
-    mergeLink.download = safeTitle(title.textContent || "bilibili-video") + ".mp4";
+    mergeLink.download = safeTitle(title.textContent || "video") + ".mp4";
     mergeLink.textContent = "下载 MP4";
   } else {
     mergeLink.remove();
@@ -178,7 +183,9 @@ function renderStreamCard(stream) {
   node.querySelector(".copy-link").addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(
-        stream.kind === "video" && stream.mergedDownloadUrl ? stream.mergedDownloadUrl : stream.remote
+        stream.kind === "video" && stream.mergedDownloadUrl && !stream.hasAudio
+          ? stream.mergedDownloadUrl
+          : stream.remote
       );
       setStatus(`已复制 ${stream.kind} 下载地址。`);
     } catch {
@@ -190,21 +197,31 @@ function renderStreamCard(stream) {
 }
 
 function sortStreams(left, right) {
+  const leftPixels = Number(left.height || 0) * Number(left.width || 0);
+  const rightPixels = Number(right.height || 0) * Number(right.width || 0);
+  if (leftPixels !== rightPixels) {
+    return rightPixels - leftPixels;
+  }
   return Number(right.bandwidth || right.id || 0) - Number(left.bandwidth || left.id || 0);
 }
 
 function formatVideoMeta(stream) {
-  const bits = [
-    stream.mimeType,
-    `${Math.round((stream.bandwidth || 0) / 1000)} kbps`
-  ];
+  const bits = [stream.mimeType];
+
+  if (stream.bandwidth) {
+    bits.push(`${Math.round(stream.bandwidth / 1000)} kbps`);
+  }
 
   if (stream.sizeLabelExact) {
     bits.push(`原始 ${stream.sizeLabelExact}`);
   }
 
-  if (stream.mergedSizeLabel) {
+  if (stream.mergedSizeLabel && !stream.hasAudio) {
     bits.push(`MP4 约 ${stream.mergedSizeLabel}`);
+  }
+
+  if (stream.hasAudio) {
+    bits.push("已含音频");
   }
 
   return bits.join(" · ");
@@ -227,7 +244,7 @@ function setLoading(loading) {
 
 function setSyncLoading(loading) {
   syncCookieButton.disabled = loading;
-  syncCookieButton.textContent = loading ? "同步中…" : "从扩展同步 Cookie";
+  syncCookieButton.textContent = loading ? "同步中…" : "从 Chrome 扩展读取 Cookie";
 }
 
 function setStatus(message, isError = false) {
@@ -242,13 +259,22 @@ function setStatus(message, isError = false) {
 }
 
 function formatStats(rawStats = {}, duration = 0) {
-  const bits = [
-    `播放 ${formatNumber(rawStats.view)}`,
-    `点赞 ${formatNumber(rawStats.like)}`,
-    `收藏 ${formatNumber(rawStats.favorite)}`,
-    `时长 ${formatDuration(duration)}`
-  ];
-  return bits.join(" · ");
+  const bits = [];
+
+  if (rawStats.view != null) {
+    bits.push(`播放 ${formatNumber(rawStats.view)}`);
+  }
+  if (rawStats.like != null) {
+    bits.push(`点赞 ${formatNumber(rawStats.like)}`);
+  }
+  if (rawStats.favorite != null) {
+    bits.push(`收藏 ${formatNumber(rawStats.favorite)}`);
+  }
+  if (duration) {
+    bits.push(`时长 ${formatDuration(duration)}`);
+  }
+
+  return bits.join(" · ") || "没有更多统计信息。";
 }
 
 function formatNumber(value) {
@@ -272,4 +298,39 @@ function formatDuration(totalSeconds) {
 
 function safeTitle(value = "output") {
   return String(value).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim();
+}
+
+function createTag(text) {
+  const tag = document.createElement("span");
+  tag.textContent = text;
+  return tag;
+}
+
+function detectPlatform(source) {
+  if (!source) {
+    return null;
+  }
+
+  if (/^BV[\w]+$/i.test(source) || /^av\d+$/i.test(source) || /(^https?:\/\/)?([^/]+\.)?bilibili\.com/i.test(source)) {
+    return "bilibili";
+  }
+
+  if (/^[a-zA-Z0-9_-]{11}$/.test(source) || /(^https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\//i.test(source)) {
+    return "youtube";
+  }
+
+  return null;
+}
+
+function platformLabel(platform) {
+  return platform === "youtube" ? "YouTube" : "Bilibili";
+}
+
+function cookieStorageKey(platform) {
+  return `${platform}-cookie`;
+}
+
+function restoreCookieForCurrentPlatform() {
+  const platform = detectPlatform(input.value.trim());
+  cookieInput.value = platform ? localStorage.getItem(cookieStorageKey(platform)) || "" : "";
 }

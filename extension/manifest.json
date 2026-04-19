@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Bilibili Downloader Bridge",
-  "version": "0.1.0",
-  "description": "Read bilibili.com cookies and sync them into the local Bilibili downloader.",
+  "name": "Video Downloader Bridge",
+  "version": "0.2.0",
+  "description": "Read Bilibili and YouTube cookies and sync them into the local downloader.",
   "permissions": ["cookies"],
   "host_permissions": [
     "https://*.bilibili.com/*",
+    "https://*.youtube.com/*",
+    "https://youtu.be/*",
     "http://127.0.0.1:4321/*",
     "http://localhost:4321/*"
   ],
@@ -13,11 +15,7 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "content_scripts": [
-    {
-      "matches": ["http://127.0.0.1:4321/*", "http://localhost:4321/*"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ]
+  "action": {
+    "default_title": "Sync cookies to Video Downloader"
+  }
 }

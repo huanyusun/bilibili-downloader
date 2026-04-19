@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+
+      - name: Build release binary
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release
+
+      - name: Prepare archive
+        run: |
+          mkdir -p dist
+          cp src-tauri/target/release/video-downloader-desktop dist/
+          cp README.md dist/
+          ditto -c -k --sequesterRsrc --keepParent dist video-downloader-desktop-macos.zip
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: video-downloader-desktop-macos.zip
+          generate_release_notes: true

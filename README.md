@@ -1,45 +1,68 @@
-# Bilibili Downloader
+# Video Downloader
 
-一个零依赖的本地下载器，直接解析 Bilibili 视频页里的 `window.__INITIAL_STATE__` 和 `window.__playinfo__`，列出网页播放器实际使用的 DASH 视频流与音频流，并通过本地 Node 服务代理下载。
-
-## 功能
-
-- 输入 Bilibili 视频链接、`BV` 号或 `av` 号
-- 解析标题、封面、UP 主、清晰度档位
-- 列出多个视频编码流和音频流
-- 提供本地代理下载，自动补 `Referer`
-- 一键抓取视频流和音频流并在服务端合并成 `mp4`
-- 展示每条视频流、音频流的真实文件大小
-- 保留 `ffmpeg` 手动合并命令作为备用
-- 可配合 Chrome 扩展自动同步当前浏览器里的 Bilibili Cookie
+一个仅保留桌面版的 Bilibili / YouTube 下载器。
 
 ## 运行
 
 ```bash
-cd bilibili-downloader
-node server.js
+cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
-然后打开 `http://localhost:4321`。
+打包：
 
-## 自动同步 Cookie
+```bash
+cargo build --manifest-path src-tauri/Cargo.toml --release
+```
 
-如果不想手动复制 Cookie，可以加载项目自带的 Chrome 扩展：
+## CI
+
+仓库自带 GitHub Actions 工作流：
+
+- macOS 上执行 `cargo fmt --check`
+- macOS 上执行 `cargo build --manifest-path src-tauri/Cargo.toml --release`
+- 上传构建出的桌面二进制作为 workflow artifact
+
+## Release
+
+推送 `v*` 格式的 tag 会触发发布工作流。例如：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+工作流会在 macOS 上构建 release 二进制，打成 `video-downloader-desktop-macos.zip`，并自动附到 GitHub Release。
+
+## 功能
+
+- 输入 Bilibili 视频链接、`BV` / `av` 号
+- 输入 YouTube 视频链接、`youtu.be` 短链接或 11 位视频 ID
+- 解析标题、封面、作者、清晰度档位
+- 列出多个视频编码流和音频流
+- 提供本地代理下载
+- 对分离的音视频流支持服务端合并为 `mp4`
+- 展示每条视频流、音频流的真实文件大小
+- 通过 Chrome 扩展把 Bilibili / YouTube Cookie 推到桌面版本地服务
+
+## Cookie 同步
 
 1. 打开 `chrome://extensions`
 2. 打开“开发者模式”
 3. 选择“加载已解压的扩展程序”
 4. 选择项目里的 `extension/` 目录
-5. 保持当前 Chrome 已登录 Bilibili
-6. 回到下载器页面，点击“从扩展同步 Cookie”
+5. 保持 Chrome 已登录 Bilibili / YouTube
+6. 打开桌面版，输入目标站点链接
+7. 点击“从 Chrome 扩展读取 Cookie”
+
+如果没有立刻读到：
+
+- 先在 Chrome 打开一次对应站点页面
+- 或手动点一下扩展按钮，触发立即同步
 
 ## 说明
 
-- 当前实现针对网页端公开可播放视频。
-- 默认推荐直接使用页面里的“下载 MP4”。
-- “下载原始流”仍然保留，适合你自己做封装或调试。
-- 如果你选择下载原始流，再用 `ffmpeg` 手动合并：
-
-```bash
-ffmpeg -i video.m4s -i audio.m4s -c copy output.mp4
-```
+- 桌面版本地服务已经迁到 Rust，不再依赖本机 `node`
+- 当前仍然依赖本机可执行 `ffmpeg`
+- Bilibili 当前实现针对网页端公开可播放视频
+- YouTube 当前只支持页面里已直接给出媒体 URL 的流
+- 某些 YouTube 视频流如果依赖额外签名解密，当前版本不会列出来
