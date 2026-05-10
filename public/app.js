@@ -172,10 +172,22 @@ function renderStreamCard(stream) {
   downloadLink.download = stream.filename;
   downloadLink.textContent = `下载 ${stream.kind === "video" ? (stream.hasAudio ? "MP4" : "视频流") : "音频"}`;
 
+  bindDownloadLink(downloadLink, node, {
+    url: stream.downloadUrl,
+    filename: stream.filename,
+    label: downloadLink.textContent
+  });
+
   if (stream.kind === "video" && stream.mergedDownloadUrl && !stream.hasAudio) {
+    const mergedFilename = safeTitle(title.textContent || "video") + ".mp4";
     mergeLink.href = stream.mergedDownloadUrl;
-    mergeLink.download = safeTitle(title.textContent || "video") + ".mp4";
+    mergeLink.download = mergedFilename;
     mergeLink.textContent = "下载 MP4";
+    bindDownloadLink(mergeLink, node, {
+      url: stream.mergedDownloadUrl,
+      filename: mergedFilename,
+      label: "下载 MP4"
+    });
   } else {
     mergeLink.remove();
   }
@@ -194,6 +206,106 @@ function renderStreamCard(stream) {
   });
 
   return node;
+}
+
+function bindDownloadLink(link, card, download) {
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (link.classList.contains("is-disabled")) {
+      return;
+    }
+    await downloadWithProgress(card, link, download);
+  });
+}
+
+async function downloadWithProgress(card, activeLink, { url, filename, label }) {
+  const links = [...card.querySelectorAll(".download-link, .merge-link")];
+  const progress = card.querySelector(".download-progress");
+  const bar = card.querySelector(".download-progress-bar");
+  const text = card.querySelector(".download-progress-text");
+
+  setDownloadControls(links, true);
+  progress.hidden = false;
+  progress.classList.remove("is-error", "is-indeterminate");
+  bar.style.width = "0%";
+  text.textContent = `${label}：正在连接…`;
+  setStatus(`${label} 已开始，正在连接下载服务…`);
+
+  try {
+    const response = await window.fetch(url, { cache: "no-store" });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.error || `下载失败：HTTP ${response.status}`);
+    }
+
+    const total = Number(response.headers.get("content-length") || 0);
+    const chunks = [];
+    let received = 0;
+
+    if (!response.body) {
+      progress.classList.add("is-indeterminate");
+      text.textContent = `${label}：正在接收文件…`;
+      chunks.push(await response.blob());
+    } else {
+      const reader = response.body.getReader();
+      if (!total) {
+        progress.classList.add("is-indeterminate");
+      }
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        chunks.push(value);
+        received += value.byteLength;
+
+        if (total) {
+          const percent = Math.min(100, Math.round((received / total) * 100));
+          bar.style.width = `${percent}%`;
+          text.textContent = `${label}：${percent}% · ${formatBytes(received)} / ${formatBytes(total)}`;
+        } else {
+          text.textContent = `${label}：已接收 ${formatBytes(received)}`;
+        }
+      }
+    }
+
+    progress.classList.remove("is-indeterminate");
+    bar.style.width = "100%";
+    text.textContent = `${label}：正在保存…`;
+
+    const blob = chunks.length === 1 && chunks[0] instanceof Blob ? chunks[0] : new Blob(chunks);
+    saveBlob(blob, filename);
+
+    text.textContent = `${label}：完成 · ${formatBytes(blob.size)}`;
+    setStatus(`${label} 完成：${filename}`);
+  } catch (error) {
+    progress.classList.remove("is-indeterminate");
+    progress.classList.add("is-error");
+    text.textContent = error.message || "下载失败。";
+    setStatus(error.message || "下载失败。", true);
+  } finally {
+    setDownloadControls(links, false);
+    activeLink.blur();
+  }
+}
+
+function setDownloadControls(links, disabled) {
+  links.forEach((link) => {
+    link.classList.toggle("is-disabled", disabled);
+    link.setAttribute("aria-disabled", String(disabled));
+  });
+}
+
+function saveBlob(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename || "download.bin";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
 }
 
 function sortStreams(left, right) {
@@ -294,6 +406,18 @@ function formatDuration(totalSeconds) {
     return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes || 0);
+  if (!value) {
+    return "0 B";
+  }
+
+  const units = ["B", "KB", "MB", "GB"];
+  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
+  const amount = value / 1024 ** exponent;
+  return `${amount >= 10 || exponent === 0 ? amount.toFixed(0) : amount.toFixed(1)} ${units[exponent]}`;
 }
 
 function safeTitle(value = "output") {
