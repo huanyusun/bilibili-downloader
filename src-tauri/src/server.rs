@@ -495,11 +495,16 @@ async fn resolve_bilibili_video(
 
     let html = response.text().await.map_err(reqwest_error)?;
     let initial_state = parse_assigned_object(&html, "window.__INITIAL_STATE__")?;
-    let playinfo = parse_assigned_object(&html, "window.__playinfo__")?;
     let video_data = initial_state
         .get("videoData")
         .cloned()
         .unwrap_or(Value::Null);
+    let playinfo = match parse_assigned_object(&html, "window.__playinfo__") {
+        Ok(value) => value,
+        Err(_) => {
+            fetch_bilibili_playinfo(state, page_url, cookie, &initial_state, &video_data).await?
+        }
+    };
     let dash = playinfo
         .get("data")
         .and_then(|value| value.get("dash"))
@@ -628,6 +633,69 @@ async fn resolve_bilibili_video(
             "timelength": value_u64(&playinfo["data"]["timelength"])
         }
     }))
+}
+
+async fn fetch_bilibili_playinfo(
+    state: &AppState,
+    page_url: &str,
+    cookie: Option<&str>,
+    initial_state: &Value,
+    video_data: &Value,
+) -> Result<Value, AppError> {
+    let bvid = value_string(&video_data["bvid"])
+        .or_else(|| value_string(&initial_state["bvid"]))
+        .ok_or_else(|| http_error(StatusCode::BAD_GATEWAY, "页面里没有找到 Bilibili bvid"))?;
+    let cid = value_u64(&video_data["cid"])
+        .or_else(|| {
+            video_data["pages"]
+                .as_array()
+                .and_then(|pages| pages.first())
+                .and_then(|page| value_u64(&page["cid"]))
+        })
+        .or_else(|| value_u64(&initial_state["cid"]))
+        .ok_or_else(|| http_error(StatusCode::BAD_GATEWAY, "页面里没有找到 Bilibili cid"))?;
+
+    let mut api_url = Url::parse("https://api.bilibili.com/x/player/playurl")
+        .map_err(|error| http_error(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    api_url
+        .query_pairs_mut()
+        .append_pair("bvid", &bvid)
+        .append_pair("cid", &cid.to_string())
+        .append_pair("qn", "127")
+        .append_pair("fnval", "4048")
+        .append_pair("fourk", "1");
+
+    let mut headers = build_page_headers("bilibili", cookie);
+    headers.insert(
+        header::REFERER,
+        HeaderValue::from_str(page_url)
+            .unwrap_or_else(|_| HeaderValue::from_static("https://www.bilibili.com/")),
+    );
+
+    let response = state
+        .client
+        .get(api_url)
+        .headers(headers)
+        .send()
+        .await
+        .map_err(reqwest_error)?;
+
+    if !response.status().is_success() {
+        return Err(http_error(
+            status_from_u16(response.status().as_u16()),
+            format!("抓取播放信息失败: HTTP {}", response.status().as_u16()),
+        ));
+    }
+
+    let playinfo = response.json::<Value>().await.map_err(reqwest_error)?;
+    if value_i64(&playinfo["code"]).unwrap_or(-1) != 0 {
+        return Err(http_error(
+            StatusCode::BAD_GATEWAY,
+            value_string(&playinfo["message"]).unwrap_or_else(|| "抓取播放信息失败".to_string()),
+        ));
+    }
+
+    Ok(playinfo)
 }
 
 async fn resolve_youtube_video(
@@ -1702,6 +1770,12 @@ fn value_u64(value: &Value) -> Option<u64> {
     value
         .as_u64()
         .or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+}
+
+fn value_i64(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
 }
 
 fn value_bool(value: &Value) -> bool {
